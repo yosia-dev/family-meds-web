@@ -49,6 +49,13 @@ input,select{width:100%;min-height:46px;border-radius:12px;border:1px solid var(
 label.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px}
 label.sw input{width:auto;min-height:0;margin:0;transform:scale(1.4)}
 .err{color:var(--red);font-weight:600}
+.hero{background:var(--acc-soft);border-color:var(--acc);padding:16px;border-radius:22px}
+.hero h2{font-size:22px;margin:0}
+.hero .list{margin:12px 0;white-space:pre-line;font-size:16px}
+.hero .btn{min-height:56px;font-size:17px}
+.late{color:var(--late)}.very{color:var(--red)}
+.sec h2{cursor:pointer;min-height:40px;display:flex;align-items:center;margin:0}
+.sec.shut>:not(h2){display:none}
 .ok{color:var(--acc);font-weight:600}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:9}
 code{direction:ltr;unicode-bidi:embed;background:var(--surf2);padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-all}
@@ -58,12 +65,13 @@ code{direction:ltr;unicode-bidi:embed;background:var(--surf2);padding:2px 6px;bo
 <div id="app"></div>
 <script>
 "use strict";
-const VERSION = "1.1";
+const VERSION = "1.2";
 const SLOT = ["בוקר", "ערב"];
 const DAY = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
 const PAL = ["#0b9b94", "#d9822b", "#4c7bd9", "#c2518f", "#7fa02a", "#d45b47"];
 const S = {
   code: lsGet("fm_code"), me: lsGet("fm_me"), tab: 0,
+  fs: Math.min(2, Number(lsGet("fm_fs")) || 0), open: new Set(["שעות התזכורת"]),
   cfg: null, keys: new Set(), loaded: false, err: "", last: 0, busy: false, form: {}
 };
 
@@ -181,6 +189,21 @@ function setTaken(med, slot, on) {
     .catch(e => { S.err = errText(e); load(); });
 }
 
+function markAll(list, slot) {
+  const ks = list.map(m => m.id + "|" + slot);
+  ks.forEach(k => S.keys.add(k));
+  render();
+  const day = dayKey();
+  return modify("data/logs/" + day + ".json", cur => {
+    const set = new Set(cur.keys || []);
+    ks.forEach(k => set.add(k));
+    cur.keys = [...set];
+    return cur;
+  }, () => ({ keys: [] }), "log " + day)
+    .then(() => { S.err = ""; })
+    .catch(e => { S.err = errText(e); load(); });
+}
+
 const isDue = m => ((m.w == null ? 127 : m.w) & (1 << dow())) !== 0;
 const medsOf = id => S.cfg.meds.filter(m => m.m === id);
 const dueIn = (id, s) => medsOf(id).filter(m => (m.s & (1 << s)) && isDue(m));
@@ -215,6 +238,7 @@ function toast(t) {
 /* ---------- screens ---------- */
 function render() {
   const app = document.getElementById("app");
+  app.style.zoom = [1, 1.15, 1.3][S.fs];
   const y = window.scrollY;
   const focus = document.activeElement && document.activeElement.id;
   const typed = focus ? document.activeElement.value : null;
@@ -246,6 +270,30 @@ function connectScreen() {
     }, "fill full"));
 }
 
+function nowCard(app) {
+  const me = S.cfg.members.find(m => m.id === S.me);
+  if (!me) return;
+  const now = new Date(), hr = now.getHours();
+  const first = hr >= 4 && hr < 15 ? 0 : 1;
+  let slot = -1;
+  for (const cand of [first, 1 - first]) {
+    if (dueIn(me.id, cand).some(d => !taken(d, cand))) { slot = cand; break; }
+  }
+  if (slot < 0) return;
+  const pend = dueIn(me.id, slot).filter(d => !taken(d, slot));
+  const t = S.cfg.times && S.cfg.times.length === 14 ? S.cfg.times : [].concat(Array(7).fill(480), Array(7).fill(1260));
+  const at = t[slot * 7 + dow()];
+  const late = now.getHours() * 60 + now.getMinutes() + (hr < 4 ? 1440 : 0) - at;
+  const cls = late > 60 ? "very" : late > 0 ? "late" : "";
+  const sub = late > 60 ? "באיחור של יותר משעה" : late > 0 ? "הגיע הזמן" : "מתוזמן ל-" + hhmm(at);
+  const shown = pend.slice(0, 4).map(d => "•  " + d.n + (d.d ? " · " + d.d : "")).join("\n") + (pend.length > 4 ? "\n+ עוד " + (pend.length - 4) : "");
+  app.append(h("div", { class: "card hero" },
+    h("h2", { class: cls }, (slot === 0 ? "☀  " : "☾  ") + "עכשיו: תרופות ה" + SLOT[slot]),
+    h("div", { class: "muted" }, sub + " · נותרו " + pend.length),
+    h("div", { class: "list" }, shown),
+    btn("לקחתי הכול", () => markAll(pend, slot), "fill full")));
+}
+
 function today(app) {
   const c = S.cfg;
   if (!c.members.length) { app.append(h("div", { class: "card muted" }, "עוד אין בני משפחה. מוסיפים אותם בלשונית ניהול.")); return; }
@@ -253,6 +301,7 @@ function today(app) {
     app.append(h("div", { class: "card" }, h("h2", {}, "מי אתם במכשיר הזה?"),
       h("div", { class: "row" }, c.members.map(m => h("button", { class: "chip", onclick: () => { S.me = m.id; lsSet("fm_me", m.id); render(); } }, m.name)))));
   }
+  nowCard(app);
   const order = [...c.members].sort((a, b) => (b.id === S.me) - (a.id === S.me));
   for (const m of order) {
     let total = 0, done = 0;
@@ -357,9 +406,30 @@ function addMed() {
 
 const hhmm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 
+function collapsify(app, from) {
+  [...app.children].slice(from).forEach(card => {
+    const head = card.firstElementChild;
+    if (!head || head.tagName !== "H2" || card.children.length < 2) return;
+    const key = head.textContent;
+    card.classList.add("sec");
+    const set = () => {
+      const o = S.open.has(key);
+      card.classList.toggle("shut", !o);
+      head.textContent = key + (o ? "  ▴" : "  ▾");
+    };
+    head.onclick = () => { S.open.has(key) ? S.open.delete(key) : S.open.add(key); set(); };
+    set();
+  });
+}
+
 function settings(app) {
+  const from = app.children.length;
   const c = S.cfg;
   const me = c.members.find(m => m.id === S.me);
+
+  app.append(h("div", { class: "card" }, h("h2", {}, "גודל טקסט"),
+    h("div", { class: "row" }, ["רגיל", "גדול", "גדול מאוד"].map((n, i) =>
+      h("button", { class: "chip" + (S.fs === i ? " on" : ""), onclick: () => { S.fs = i; lsSet("fm_fs", String(i)); render(); } }, n)))));
 
   app.append(h("div", { class: "card" }, h("h2", {}, "מי אני"),
     h("div", { class: "row" }, c.members.map(m => h("button", { class: "chip" + (m.id === S.me ? " on" : ""), onclick: () => { S.me = m.id; lsSet("fm_me", m.id); render(); } }, m.name)))));
@@ -415,6 +485,7 @@ function settings(app) {
     h("div", { class: "muted" }, "מחובר ל-" + conn().repo),
     btn("רענון עכשיו", () => load(), "full"),
     btn("ניתוק", () => { if (confirm("לנתק את הטלפון הזה?")) { S.code = ""; S.me = ""; S.loaded = false; lsSet("fm_code", ""); lsSet("fm_me", ""); render(); } }, "full danger")));
+  collapsify(app, from);
 }
 
 /* ---------- start ---------- */
