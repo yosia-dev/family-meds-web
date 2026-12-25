@@ -58,7 +58,7 @@ code{direction:ltr;unicode-bidi:embed;background:var(--surf2);padding:2px 6px;bo
 <div id="app"></div>
 <script>
 "use strict";
-const VERSION = "1.0";
+const VERSION = "1.1";
 const SLOT = ["בוקר", "ערב"];
 const DAY = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
 const PAL = ["#0b9b94", "#d9822b", "#4c7bd9", "#c2518f", "#7fa02a", "#d45b47"];
@@ -400,9 +400,13 @@ function settings(app) {
         h("div", { class: "row" },
           btn("העתקת שם הנושא", () => { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("הועתק"), () => toast(t)); }),
           btn("שליחת הודעת בדיקה", async () => {
-            try { const r = await fetch("https://ntfy.sh/" + t, { method: "POST", body: "בדיקה מתרופות המשפחה" }); toast(r.ok ? "נשלחה" : "השליחה נכשלה"); }
-            catch (e) { toast("השליחה נכשלה"); }
-          })));
+            try {
+              const r = await fetch("https://ntfy.sh/" + t, { method: "POST", body: "בדיקה מתרופות המשפחה" });
+              toast(r.ok ? "נשלחה לנושא " + t + ". אם לא הגיעה, בדקו שהנושא באפליקציית ntfy זהה." : "ntfy החזיר שגיאה " + r.status);
+            } catch (e) { toast("אין גישה ל-ntfy: " + (e && e.message || e)); }
+          }),
+          btn("פתיחה והרשמה ב-ntfy", () => { location.href = "ntfy://ntfy.sh/" + t; })),
+        h("p", { class: "muted" }, "אם ההודעה לא מגיעה: באפליקציית ntfy פותחים את הנושא ובודקים שהשם זהה בדיוק לשם למעלה (אותיות קטנות, בלי רווחים). הודעה מגיעה כהתראה רק כשאפליקציית ntfy סגורה."));
     }
     app.append(topicBox);
   }
