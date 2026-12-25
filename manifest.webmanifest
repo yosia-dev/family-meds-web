@@ -1,0 +1,11 @@
+{
+  "name": "תרופות המשפחה",
+  "short_name": "תרופות",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f0f5ee",
+  "theme_color": "#0b7a75",
+  "icons": [{"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}]
+}
