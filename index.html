@@ -65,14 +65,14 @@ code{direction:ltr;unicode-bidi:embed;background:var(--surf2);padding:2px 6px;bo
 <div id="app"></div>
 <script>
 "use strict";
-const VERSION = "1.4";
+const VERSION = "1.5";
 const SLOT = ["בוקר", "ערב"];
 const DAY = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
 const PAL = ["#0b9b94", "#d9822b", "#4c7bd9", "#c2518f", "#7fa02a", "#d45b47"];
 const S = {
   code: lsGet("fm_code"), me: lsGet("fm_me"), tab: 0,
   fs: Math.min(2, Number(lsGet("fm_fs")) || 0), open: new Set(["שעות התזכורת"]),
-  cfg: null, keys: new Set(), loaded: false, err: "", last: 0, busy: false, form: {}
+  openSlots: new Set(), cfg: null, keys: new Set(), loaded: false, err: "", last: 0, busy: false, form: {}
 };
 
 function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
@@ -223,6 +223,7 @@ function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const k in attrs || {}) {
     const v = attrs[k];
+    if (v == null) continue;
     if (k === "class") e.className = v;
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else if (k === "style") e.style.cssText = v;
@@ -256,7 +257,7 @@ function render() {
   const me = S.cfg && S.cfg.members.find(m => m.id === S.me);
   app.append(h("h1", {}, (hr < 5 ? "לילה טוב" : hr < 12 ? "בוקר טוב" : hr < 18 ? "צהריים טובים" : "ערב טוב") + (me ? ", " + me.name : "")));
   app.append(h("div", { class: "tabs" }, ["היום", "ניהול", "הגדרות"].map((t, i) =>
-    h("button", { class: i === S.tab ? "on" : "", onclick: () => { S.tab = i; render(); window.scrollTo(0, 0); } }, t))));
+    h("button", { class: i === S.tab ? "on" : "", onclick: () => { S.tab = i; S.openSlots.clear(); render(); window.scrollTo(0, 0); } }, t))));
   if (S.err) app.append(h("div", { class: "card err" }, S.err, h("div", {}, btn("נסו שוב", () => load(), "full"))));
   if (!S.loaded) { app.append(h("div", { class: "muted" }, "טוען...")); return; }
   [today, manage, settings][S.tab](app);
@@ -326,9 +327,15 @@ function today(app) {
       const list = dueIn(m.id, s);
       if (!list.length) continue;
       const pend = list.filter(d => !taken(d, s));
+      const sk = m.id + "|" + s, open = S.openSlots.has(sk);
+      // A finished slot folds into one line; tap to see the doses. It folds again when you leave the screen.
+      const hd = h("div", { class: "hd", style: pend.length ? "" : "cursor:pointer" + (open ? "" : ";margin-bottom:0"),
+        onclick: pend.length ? null : () => { open ? S.openSlots.delete(sk) : S.openSlots.add(sk); render(); } },
+        h("span", {}, SLOT[s]),
+        h("span", { class: pend.length ? "muted" : "ok" }, pend.length ? "נותרו " + pend.length : "הושלם ✓" + (open ? "  ▴" : "  ▾")));
       const box = h("div", { class: "slot" + (pend.length ? "" : " done") },
-        h("div", { class: "hd" }, h("span", {}, SLOT[s]), h("span", { class: pend.length ? "muted" : "ok" }, pend.length ? "נותרו " + pend.length : "הושלם ✓")),
-        list.map(d => h("button", { class: "dose" + (taken(d, s) ? " on" : ""), onclick: () => setTaken(d, s, !taken(d, s)) },
+        hd,
+        !pend.length && !open ? null : list.map(d => h("button", { class: "dose" + (taken(d, s) ? " on" : ""), onclick: () => setTaken(d, s, !taken(d, s)) },
           h("span", { class: "cb" }, taken(d, s) ? "✓" : ""),
           h("span", { class: "nm" }, d.n + (d.d ? " · " + d.d : "")))));
       if (pend.length && m.id !== S.me && c.topic) {
@@ -500,7 +507,7 @@ function settings(app) {
 }
 
 /* ---------- start ---------- */
-document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) S.openSlots.clear(); else { render(); load(); } });
 setInterval(() => { if (!document.hidden && !document.querySelector("input:focus")) load(); }, 60000);
 render();
 load();
