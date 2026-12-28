@@ -65,7 +65,7 @@ code{direction:ltr;unicode-bidi:embed;background:var(--surf2);padding:2px 6px;bo
 <div id="app"></div>
 <script>
 "use strict";
-const VERSION = "1.6";
+const VERSION = "1.7";
 const SLOT = ["בוקר", "ערב"];
 const DAY = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
 const PAL = ["#0b9b94", "#d9822b", "#4c7bd9", "#c2518f", "#7fa02a", "#d45b47"];
@@ -355,6 +355,19 @@ function today(app) {
 const WEB_URL = "https://yosia-dev.github.io/family-meds-web/";
 
 /** Writes the reminder into the repo (the app that opens shows buttons for it), then sends the ntfy message. */
+async function testNudge() {
+  const me = S.cfg.members.find(x => x.id === S.me);
+  if (!me || !S.cfg.topic) { toast("בחרו קודם \"מי אני\""); return; }
+  try {
+    await modify("data/nudges/" + me.id + ".json", () => ({ slot: 0, from: me.name, at: Date.now(), day: dayKey(), test: true }), () => ({}), "nudge");
+    const r = await fetch("https://ntfy.sh/" + topicOf(me.id), {
+      method: "POST", body: "בדיקה: כך תיראה תזכורת מבן משפחה",
+      headers: { Priority: "high", Click: me.ios ? WEB_URL : "familymeds://nudge" }
+    });
+    toast(r.ok ? "נשלחה. סגרו את האפליקציה ולחצו על ההודעה שתגיע" : "ntfy החזיר שגיאה " + r.status);
+  } catch (e) { toast("השליחה נכשלה"); }
+}
+
 async function nudge(m, s) {
   const me = S.cfg.members.find(x => x.id === S.me);
   const who = me ? me.name : "מישהו במשפחה";
@@ -381,8 +394,12 @@ function nudgeCard(app) {
   if (n.at <= (Number(lsGet("fm_nudge_seen")) || 0)) return;
   const me = S.cfg.members.find(m => m.id === S.me);
   const pend = me ? dueIn(me.id, n.slot).filter(d => !taken(d, n.slot)) : [];
-  if (!pend.length) return;
   const close = () => { lsSet("fm_nudge_seen", String(n.at)); render(); };
+  if (n.test) {
+    app.append(h("div", { class: "card hero" }, h("h2", {}, "בדיקה: כך נראית תזכורת מבן משפחה"), h("div", { class: "row", style: "margin-top:12px" }, btn("סגירה", close))));
+    return;
+  }
+  if (!pend.length) return;
   app.append(h("div", { class: "card hero" },
     h("h2", {}, (n.from || "מישהו") + " מזכיר/ה לך: זמן לתרופות ה" + SLOT[n.slot]),
     h("div", { class: "list" }, pend.slice(0, 4).map(d => "•  " + d.n + (d.d ? " · " + d.d : "")).join("\n")),
@@ -526,6 +543,7 @@ function settings(app) {
               toast(r.ok ? "נשלחה לנושא " + t + ". אם לא הגיעה, בדקו שהנושא באפליקציית ntfy זהה." : "ntfy החזיר שגיאה " + r.status);
             } catch (e) { toast("אין גישה ל-ntfy: " + (e && e.message || e)); }
           }),
+          btn("בדיקת תזכורת מבן משפחה", testNudge),
           btn("פתיחה והרשמה ב-ntfy", () => { location.href = "ntfy://ntfy.sh/" + t; })),
         h("p", { class: "muted" }, "אם ההודעה לא מגיעה: באפליקציית ntfy פותחים את הנושא ובודקים שהשם זהה בדיוק לשם למעלה (אותיות קטנות, בלי רווחים). הודעה מגיעה כהתראה רק כשאפליקציית ntfy סגורה."));
     }
