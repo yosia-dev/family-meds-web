@@ -65,14 +65,14 @@ code{direction:ltr;unicode-bidi:embed;background:var(--surf2);padding:2px 6px;bo
 <div id="app"></div>
 <script>
 "use strict";
-const VERSION = "1.5";
+const VERSION = "1.6";
 const SLOT = ["בוקר", "ערב"];
 const DAY = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
 const PAL = ["#0b9b94", "#d9822b", "#4c7bd9", "#c2518f", "#7fa02a", "#d45b47"];
 const S = {
   code: lsGet("fm_code"), me: lsGet("fm_me"), tab: 0,
   fs: Math.min(2, Number(lsGet("fm_fs")) || 0), open: new Set(["שעות התזכורת"]),
-  openSlots: new Set(), cfg: null, keys: new Set(), loaded: false, err: "", last: 0, busy: false, form: {}
+  nudge: null, openSlots: new Set(), cfg: null, keys: new Set(), loaded: false, err: "", last: 0, busy: false, form: {}
 };
 
 function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
@@ -155,6 +155,10 @@ async function load(quiet) {
     S.cfg.members = S.cfg.members || [];
     S.cfg.meds = S.cfg.meds || [];
     S.keys = new Set(logs ? logs.data.keys || [] : []);
+    S.nudge = null;
+    if (S.me) {
+      try { const n = await getFile("data/nudges/" + S.me + ".json"); S.nudge = n ? n.data : null; } catch (e) { S.nudge = null; }
+    }
     S.loaded = true;
     S.err = "";
     S.last = Date.now();
@@ -312,6 +316,7 @@ function today(app) {
     app.append(h("div", { class: "card" }, h("h2", {}, "מי אתם במכשיר הזה?"),
       h("div", { class: "row" }, c.members.map(m => h("button", { class: "chip", onclick: () => { S.me = m.id; lsSet("fm_me", m.id); render(); } }, m.name)))));
   }
+  nudgeCard(app);
   nowCard(app);
   const order = [...c.members].sort((a, b) => (b.id === S.me) - (a.id === S.me));
   for (const m of order) {
@@ -347,13 +352,41 @@ function today(app) {
   }
 }
 
+const WEB_URL = "https://yosia-dev.github.io/family-meds-web/";
+
+/** Writes the reminder into the repo (the app that opens shows buttons for it), then sends the ntfy message. */
 async function nudge(m, s) {
+  const me = S.cfg.members.find(x => x.id === S.me);
+  const who = me ? me.name : "מישהו במשפחה";
   try {
+    const day = dayKey();
+    const logs = await getFile("data/logs/" + day + ".json");
+    const keys = new Set(logs ? logs.data.keys || [] : []);
+    const list = dueIn(m.id, s);
+    if (list.length && list.every(d => keys.has(d.id + "|" + s))) { toast(m.name + " כבר לקח/ה את התרופות"); load(); return; }
+    try {
+      await modify("data/nudges/" + m.id + ".json", () => ({ slot: s, from: who, at: Date.now(), day }), () => ({}), "nudge");
+    } catch (e) { /* the message below still goes out */ }
     const r = await fetch("https://ntfy.sh/" + topicOf(m.id), {
-      method: "POST", body: "תזכורת: זמן לתרופות ה" + SLOT[s], headers: { Priority: "high" }
+      method: "POST", body: who + " מזכיר/ה ל" + m.name + " לקחת את תרופות ה" + SLOT[s],
+      headers: { Priority: "high", Click: m.ios ? WEB_URL : "familymeds://nudge" }
     });
-    toast(r.ok ? "התזכורת נשלחה" : "השליחה נכשלה");
+    toast(r.ok ? "התזכורת נשלחה ל" + m.name : "השליחה נכשלה");
   } catch (e) { toast("השליחה נכשלה"); }
+}
+
+function nudgeCard(app) {
+  const n = S.nudge;
+  if (!n || !S.me || n.day !== dayKey() || Date.now() - n.at > 3 * 3600000) return;
+  if (n.at <= (Number(lsGet("fm_nudge_seen")) || 0)) return;
+  const me = S.cfg.members.find(m => m.id === S.me);
+  const pend = me ? dueIn(me.id, n.slot).filter(d => !taken(d, n.slot)) : [];
+  if (!pend.length) return;
+  const close = () => { lsSet("fm_nudge_seen", String(n.at)); render(); };
+  app.append(h("div", { class: "card hero" },
+    h("h2", {}, (n.from || "מישהו") + " מזכיר/ה לך: זמן לתרופות ה" + SLOT[n.slot]),
+    h("div", { class: "list" }, pend.slice(0, 4).map(d => "•  " + d.n + (d.d ? " · " + d.d : "")).join("\n")),
+    h("div", { class: "row" }, btn("לקחתי הכול", () => { lsSet("fm_nudge_seen", String(n.at)); markAll(pend, n.slot); }, "fill"), btn("סגירה", close))));
 }
 
 function manage(app) {
